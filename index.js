@@ -3,12 +3,12 @@ const path = require('path');
 
 const app = express();
 const PORT = process.env.PORT || 10000;
+const MAX_FOTOS = 20;
 
 app.use(express.json({ limit: '5mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
-let ultimaFotoBuffer = null;
-let ultimoHorarioFoto = null;
+const historicoFotos = [];
 
 app.post('/api/dados', (req, res) => {
   const {
@@ -33,11 +33,23 @@ app.post('/api/dados', (req, res) => {
     console.log('Horário:', dataHora);
   } else if (typeof photoBase64 === 'string' && photoBase64.includes('base64,')) {
     const base64Limpo = photoBase64.split('base64,')[1];
-    ultimaFotoBuffer = Buffer.from(base64Limpo, 'base64');
-    ultimoHorarioFoto = dataHora;
+    const buffer = Buffer.from(base64Limpo, 'base64');
+
+    historicoFotos.unshift({
+      buffer,
+      horario: dataHora,
+      evento: event || 'foto_capturada'
+    });
+
+    if (historicoFotos.length > MAX_FOTOS) {
+      historicoFotos.pop();
+    }
+
+    const indice = historicoFotos.length - 1;
     console.log('📸 Foto recebida com sucesso!');
     console.log('Horário:', dataHora);
-    console.log('👉 Visualizar em: /ultima-foto.jpg');
+    console.log('Total na sessão:', historicoFotos.length);
+    console.log('👉 Galeria: /fotos | Última: /ultima-foto.jpg');
   } else {
     console.log('🖱️ Evento registado:', event || 'acesso', '| Horário:', dataHora);
   }
@@ -46,12 +58,49 @@ app.post('/api/dados', (req, res) => {
 });
 
 app.get('/ultima-foto.jpg', (req, res) => {
-  if (!ultimaFotoBuffer) {
+  if (historicoFotos.length === 0) {
     return res.status(404).send('Nenhuma foto capturada ainda.');
   }
   res.setHeader('Content-Type', 'image/jpeg');
   res.setHeader('Cache-Control', 'no-store');
-  res.send(ultimaFotoBuffer);
+  res.send(historicoFotos[0].buffer);
+});
+
+app.get('/foto/:index', (req, res) => {
+  const idx = Number(req.params.index);
+  if (!Number.isInteger(idx) || idx < 0 || idx >= historicoFotos.length) {
+    return res.status(404).send('Foto não encontrada.');
+  }
+  res.setHeader('Content-Type', 'image/jpeg');
+  res.setHeader('Cache-Control', 'no-store');
+  res.send(historicoFotos[idx].buffer);
+});
+
+app.get('/fotos', (req, res) => {
+  if (historicoFotos.length === 0) {
+    return res.send('<p>Nenhuma foto capturada ainda nesta sessão.</p>');
+  }
+
+  const itens = historicoFotos
+    .map((item, idx) => `
+      <div style="margin-bottom:24px;border-bottom:1px solid #ccc;padding-bottom:16px;">
+        <p><strong>#${idx + 1}</strong> — Horário: ${item.horario} — Evento: ${item.evento}</p>
+        <img src="/foto/${idx}" alt="Captura ${idx + 1}" style="max-width:420px;display:block;border-radius:6px;" />
+      </div>
+    `)
+    .join('');
+
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.send(`
+    <!doctype html>
+    <html lang="pt">
+    <head><meta charset="utf-8"><title>Capturas da Sessão</title></head>
+    <body style="font-family:sans-serif;padding:20px;">
+      <h2>Capturas recebidas (${historicoFotos.length}/${MAX_FOTOS})</h2>
+      ${itens}
+    </body>
+    </html>
+  `);
 });
 
 app.listen(PORT, () => {
