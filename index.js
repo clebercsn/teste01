@@ -1,9 +1,15 @@
 const express = require('express');
 const path = require('path');
+const fs = require('fs');
 
 const app = express();
 const PORT = process.env.PORT || 10000;
 const MAX_FOTOS = 20;
+const PASTA_CAPTURAS = path.join(__dirname, 'capturas');
+
+if (!fs.existsSync(PASTA_CAPTURAS)) {
+  fs.mkdirSync(PASTA_CAPTURAS, { recursive: true });
+}
 
 app.use(express.json({ limit: '5mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
@@ -35,8 +41,19 @@ app.post('/api/dados', (req, res) => {
     const base64Limpo = photoBase64.split('base64,')[1];
     const buffer = Buffer.from(base64Limpo, 'base64');
 
+    const nomeSeguro = dataHora.replace(/[:.]/g, '-');
+    const nomeArquivo = `foto-${nomeSeguro}.jpg`;
+    const caminhoArquivo = path.join(PASTA_CAPTURAS, nomeArquivo);
+
+    try {
+      fs.writeFileSync(caminhoArquivo, buffer);
+    } catch (err) {
+      console.error('Erro ao gravar ficheiro em disco:', err.message);
+    }
+
     historicoFotos.unshift({
       buffer,
+      arquivo: nomeArquivo,
       horario: dataHora,
       evento: event || 'foto_capturada'
     });
@@ -45,8 +62,8 @@ app.post('/api/dados', (req, res) => {
       historicoFotos.pop();
     }
 
-    const indice = historicoFotos.length - 1;
     console.log('📸 Foto recebida com sucesso!');
+    console.log('Ficheiro:', nomeArquivo);
     console.log('Horário:', dataHora);
     console.log('Total na sessão:', historicoFotos.length);
     console.log('👉 Galeria: /fotos | Última: /ultima-foto.jpg');
@@ -84,7 +101,7 @@ app.get('/fotos', (req, res) => {
   const itens = historicoFotos
     .map((item, idx) => `
       <div style="margin-bottom:24px;border-bottom:1px solid #ccc;padding-bottom:16px;">
-        <p><strong>#${idx + 1}</strong> — Horário: ${item.horario} — Evento: ${item.evento}</p>
+        <p><strong>#${idx + 1}</strong> — Horário: ${item.horario} — Ficheiro: ${item.arquivo} — Evento: ${item.evento}</p>
         <img src="/foto/${idx}" alt="Captura ${idx + 1}" style="max-width:420px;display:block;border-radius:6px;" />
       </div>
     `)
